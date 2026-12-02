@@ -432,12 +432,16 @@ function openItemPopover(index, buttonEl) {
             + '</button>';
     }
 
+    const destinations = { wishlist: '之后想吃', picker: '是啊吃什么', snacks: '饭后加餐' };
+    const moveHtml = document.body.classList.contains('teaching-mode') ? '' : '<span class="item-popover-divider"></span><span class="item-popover-label">移动到其他清单</span>'
+        + Object.entries(destinations).filter(([section]) => section !== activeSection).map(([section, title]) => `<button class="item-popover-item" data-move-section="${section}">移至${title}</button>`).join('');
     popover.innerHTML = '<button class="item-popover-item" data-action="edit">编辑</button>'
         + '<button class="item-popover-item" data-action="up">上移</button>'
         + '<button class="item-popover-item" data-action="down">下移</button>'
         + (isPickerSection() ? '<span class="item-popover-divider"></span><span class="item-popover-label">抽出权重</span>' + weightHtml : '')
         + '<span class="item-popover-divider"></span>'
-        + '<button class="item-popover-item item-popover-danger" data-action="delete">删除</button>';
+        + '<button class="item-popover-item item-popover-danger" data-action="delete">删除</button>'
+        + moveHtml;
 
     document.body.appendChild(popover);
 
@@ -451,9 +455,15 @@ function openItemPopover(index, buttonEl) {
         top = btnRect.top - popoverHeight - 4;
     }
     popover.style.left = Math.max(8, left) + 'px';
-    popover.style.top = top + 'px';
+    popover.style.top = Math.max(8, top) + 'px';
 
     popover.addEventListener('click', function (e) {
+        const moveButton = e.target.closest('[data-move-section]');
+        if (moveButton) {
+            e.stopPropagation();
+            window.moveItemToSection(index, moveButton.dataset.moveSection);
+            return;
+        }
         var actionBtn = e.target.closest('[data-action]');
         var weightBtn = e.target.closest('[data-weight]');
         if (actionBtn) {
@@ -2248,7 +2258,7 @@ function setTeachingStep(step) {
     if (step === 2) {
         kicker.textContent = '2';
         title.textContent = '填写条目名称';
-        desc.innerHTML = '现在点击<strong>名称框</strong>，在下方选择 <strong>输入“兰州拉面”</strong>。名称是实际会参与抽取的内容，最多 80 字；允许汉字、英文字母、数字、半角空格及“输入格式说明”列出的全部符号。其余字符会被拦截，页面底部会提示，不打断输入。';
+        desc.innerHTML = '现在点击<strong>名称框</strong>，在下方选择 <strong>输入“兰州拉面”</strong>。名称是实际会参与抽取的内容，最多 80 字；允许汉字、英文字母、数字、半角空格及“输入格式说明”列出的全部符号。其余字符会被拦截，输入框附近会提示并避开键盘，不打断输入。';
         nextBtn.textContent = '下一步';
         if (teachingStep === teachingLatestStep && !isTeachingStepComplete()) {
             nameInput?.classList.add('teaching-highlight');

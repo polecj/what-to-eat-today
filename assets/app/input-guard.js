@@ -2,13 +2,64 @@
 (function (root) {
     'use strict';
     const bound = new WeakSet();
+    let noticeElement = null;
+    let noticeInput = null;
+    let noticeTimer = null;
+
+    function hideNotice() {
+        clearTimeout(noticeTimer);
+        noticeElement?.classList.remove('show');
+        noticeInput = null;
+    }
+    function positionNotice() {
+        if (!noticeElement || !noticeInput) return;
+        if (!noticeInput.isConnected) { hideNotice(); return; }
+        const viewport = root.visualViewport;
+        const left = viewport?.offsetLeft || 0;
+        const top = viewport?.offsetTop || 0;
+        const width = viewport?.width || root.innerWidth;
+        const height = viewport?.height || root.innerHeight;
+        const margin = 8;
+        const rect = noticeInput.getBoundingClientRect();
+        noticeElement.style.maxWidth = `${Math.max(0, width - margin * 2)}px`;
+        const bounds = noticeElement.getBoundingClientRect();
+        const x = Math.min(Math.max(left + margin, rect.left), left + width - bounds.width - margin);
+        const above = rect.top - bounds.height - margin;
+        const preferredY = above >= top + margin ? above : rect.bottom + margin;
+        const y = Math.max(top + margin, Math.min(preferredY, top + height - bounds.height - margin));
+        noticeElement.style.left = `${x}px`;
+        noticeElement.style.top = `${y}px`;
+    }
+    function showNotice(input, message) {
+        if (!noticeElement) {
+            noticeElement = document.createElement('div');
+            noticeElement.id = 'inputNotice';
+            noticeElement.className = 'input-notice';
+            noticeElement.setAttribute('role', 'status');
+            noticeElement.setAttribute('aria-live', 'polite');
+            noticeElement.setAttribute('aria-atomic', 'true');
+            document.body.appendChild(noticeElement);
+        }
+        clearTimeout(noticeTimer);
+        noticeInput = input;
+        noticeElement.textContent = message;
+        noticeElement.classList.add('show');
+        positionNotice();
+        noticeTimer = setTimeout(hideNotice, 2600);
+    }
+    // visualViewport 的高度/偏移会随手机键盘、缩放和页面平移改变。
+    root.visualViewport?.addEventListener('resize', positionNotice);
+    root.visualViewport?.addEventListener('scroll', positionNotice);
+    root.addEventListener('resize', positionNotice);
+    document.addEventListener('scroll', positionNotice, true);
+
     function bind(input, kind = 'name') {
         if (!input || bound.has(input)) return;
         bound.add(input);
         let previous = input.value;
         let composing = false;
         const notice = () => {
-            if (typeof root.showToast === 'function') root.showToast(kind === 'category'
+            showNotice(input, kind === 'category'
                 ? '类别只允许汉字、英文字母和数字，已拦截其他字符'
                 : '已拦截禁用字符，允许的符号可在“输入格式说明”查看');
         };
@@ -51,6 +102,7 @@
             input.dispatchEvent(new Event('input', { bubbles: true }));
         }
         input.addEventListener('focus', () => { previous = input.value; });
+        input.addEventListener('blur', () => { if (noticeInput === input) hideNotice(); });
         input.addEventListener('beforeinput', event => {
             if (input.readOnly || input.disabled || composing || event.isComposing || !event.cancelable) return;
             if (!event.inputType?.startsWith('insert') || event.data == null) return;

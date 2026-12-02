@@ -52,6 +52,57 @@
             return { items: [], categoryOrder: [], collapsedCategories: [] };
         }
     }
+    function readMoveTarget(section) {
+        if (section !== 'picker') return FoodLists.load(section, localStorage);
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : { version: 2, items: [] };
+        if (!parsed || parsed.version !== 2 || !Array.isArray(parsed.items) || parsed.items.some(item => typeof item !== 'string')) throw new Error('目标主清单格式异常，移动已取消');
+        const readArray = key => {
+            const value = JSON.parse(localStorage.getItem(key) || '[]');
+            if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error('目标分类记录异常，移动已取消');
+            return value;
+        };
+        return { items: parsed.items, categoryOrder: readArray(CATEGORY_ORDER_KEY), collapsedCategories: readArray(COLLAPSED_CATEGORIES_KEY), uncheckedCategories: readArray(UNCHECKED_CATEGORIES_KEY) };
+    }
+    function moveWrites(section, state) {
+        if (section !== 'picker') return [[FoodLists.keys[section], JSON.stringify({ version: 2, items: state.items, categoryOrder: state.categoryOrder, collapsedCategories: state.collapsedCategories })]];
+        return [[STORAGE_KEY, JSON.stringify({ version: 2, items: state.items })],
+            [CATEGORY_ORDER_KEY, JSON.stringify(state.categoryOrder)],
+            [COLLAPSED_CATEGORIES_KEY, JSON.stringify(state.collapsedCategories)],
+            [UNCHECKED_CATEGORIES_KEY, JSON.stringify(state.uncheckedCategories || [])]];
+    }
+    window.moveItemToSection = function (index, destination) {
+        if (!Object.hasOwn(definitions, destination) || destination === activeSection) return false;
+        if (document.body.classList.contains('teaching-mode')) { showToast('教学模式不移动真实清单记录'); return false; }
+        if (sectionLoadErrors.has(activeSection)) { showToast(sectionLoadErrors.get(activeSection)); return false; }
+        try {
+            // 每次读取目标最新存储，避免已访问过的页面缓存覆盖其他标签页更新。
+            const target = readMoveTarget(destination);
+            const source = capture();
+            const moved = FoodLists.planMove(source, target, index);
+            FoodLists.commitWrites(localStorage, [...moveWrites(destination, moved.target), ...moveWrites(activeSection, moved.source)]);
+            cancelPick(); window.cancelListDrag?.(); closeItemPopover();
+            clearUndoImportState();
+            items = moved.source.items;
+            categoryOrder = moved.source.categoryOrder;
+            collapsedCategories = moved.source.collapsedCategories;
+            uncheckedCategories = moved.source.uncheckedCategories;
+            newItemsUntilNextDraw.delete(moved.item);
+            const cached = sectionStates.get(destination) || {};
+            sectionLoadErrors.delete(destination);
+            sectionStates.set(destination, { ...cached, ...moved.target, hasUnsavedExport: true, undoImportState: null,
+                newItemsUntilNextDraw: new Set([...(cached.newItemsUntilNextDraw || []), moved.item]) });
+            if (drawStage === 'result' && latestResultText === getItemDisplay(moved.item)) toggleResult();
+            suppressNextListAnimation = true;
+            markListChanged(); render();
+            showToast(`已移至“${definitions[destination].title}”，类别和名称保持不变`);
+            return true;
+        } catch (error) {
+            showToast(error.message || '移动失败，原条目已保留');
+            return false;
+        }
+    };
+
     function stopSlide() {
         animation?.cancel(); ghostAnimation?.cancel();
         animation = null; ghostAnimation = null;
@@ -71,7 +122,7 @@
         document.getElementById('sectionTitle').textContent = definitions[activeSection].title;
         document.getElementById('sectionDescription').textContent = definitions[activeSection].description;
         document.getElementById('sectionStorageNote').textContent = sectionLoadErrors.get(activeSection)
-            || '当前清单独立保存在此浏览器；三个清单格式一致、记录互不混合，跨清单移动功能后续再加。';
+            || '当前清单独立保存在此浏览器；条目“⋯”菜单可移动到其他清单，类别和名称保持不变。';
         document.getElementById('addBtn').disabled = sectionLoadErrors.has(activeSection) || isCategoryInputInvalid(document.getElementById('categoryInput'));
     };
     window.switchSection = function (section, options = {}) {

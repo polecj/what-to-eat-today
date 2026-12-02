@@ -35,7 +35,43 @@
         const record = { version: 2, items: [...state.items], categoryOrder: [...state.categoryOrder], collapsedCategories: [...state.collapsedCategories] };
         storage.setItem(key, JSON.stringify(record));
     }
-    const api = { keys, decode, load, save };
+    function planMove(source, target, index) {
+        const item = source.items[index];
+        if (typeof item !== 'string') throw new Error('原条目已不存在，请重新选择');
+        if (target.items.some(value => value.trim().toLowerCase() === item.trim().toLowerCase())) throw new Error('目标清单已有相同类别和名称的条目，未移动');
+        const category = data.splitItem(item).category;
+        const sourceItems = source.items.filter((_, position) => position !== index);
+        const targetItems = [...target.items];
+        let insertAt = targetItems.length;
+        for (let position = targetItems.length - 1; position >= 0; position--) {
+            if (data.splitItem(targetItems[position]).category === category) { insertAt = position + 1; break; }
+        }
+        targetItems.splice(insertAt, 0, item);
+        const categories = new Set(sourceItems.map(value => data.splitItem(value).category));
+        return { item, source: { ...source, items: sourceItems,
+            categoryOrder: source.categoryOrder.filter(value => categories.has(value)),
+            collapsedCategories: source.collapsedCategories.filter(value => categories.has(value)),
+            uncheckedCategories: (source.uncheckedCategories || []).filter(value => categories.has(value)) },
+            target: { ...target, items: targetItems,
+                categoryOrder: [...new Set([...target.categoryOrder, category])],
+                collapsedCategories: [...target.collapsedCategories] } };
+    }
+    function commitWrites(storage, writes) {
+        const previous = writes.map(([key]) => [key, storage.getItem(key)]);
+        let written = 0;
+        try {
+            for (const [key, value] of writes) { storage.setItem(key, value); written++; }
+        } catch (error) {
+            let rollbackFailed = false;
+            for (let index = written - 1; index >= 0; index--) {
+                const [key, value] = previous[index];
+                try { if (value === null) storage.removeItem(key); else storage.setItem(key, value); }
+                catch (_) { rollbackFailed = true; }
+            }
+            throw new Error(rollbackFailed ? '保存失败，回退未完全成功；请备份两个清单后检查，原条目未从内存删除' : '保存失败，移动已取消，原记录保持不变');
+        }
+    }
+    const api = { keys, decode, load, save, planMove, commitWrites };
     root.FoodLists = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
